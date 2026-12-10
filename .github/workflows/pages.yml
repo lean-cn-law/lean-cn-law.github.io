@@ -1,0 +1,55 @@
+name: Publish community website
+
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/pages.yml"]
+  workflow_dispatch:
+  schedule:
+    - cron: "13,43 * * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: community-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: https://lean-cn-law.github.io/
+    steps:
+      - name: Read the published website source
+        uses: actions/checkout@v4
+        with:
+          repository: lean-cn-law/lean-cn-law
+          ref: main
+          sparse-checkout: site
+          persist-credentials: false
+
+      - name: Compare website revisions
+        id: revision
+        run: |
+          revision=$(git rev-parse HEAD:site)
+          published=$(curl -fsSL --max-time 15 https://lean-cn-law.github.io/site-revision.txt || true)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$revision" ]]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "$revision" > site/site-revision.txt
+          fi
+
+      - name: Upload website
+        if: steps.revision.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy website
+        if: steps.revision.outputs.deploy == 'true'
+        uses: actions/deploy-pages@v4
