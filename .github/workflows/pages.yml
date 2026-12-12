@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: https://lean-cn-law.github.io/
+      url: https://lean-cn-law.com/
     steps:
       - name: Read the published website source
         uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
         id: revision
         run: |
           revision=$(git rev-parse HEAD:site)
-          published=$(curl -fsSL --max-time 15 https://lean-cn-law.github.io/site-revision.txt || true)
+          published=$(curl -fsSL --max-time 15 https://lean-cn-law.com/site-revision.txt || true)
           if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$revision" ]]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
