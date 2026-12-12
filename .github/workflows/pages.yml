@@ -4,44 +4,58 @@ on:
   push:
     branches: [main]
     paths: [".github/workflows/pages.yml"]
+  pull_request:
+    paths: [".github/workflows/pages.yml"]
   workflow_dispatch:
   schedule:
     - cron: "13,43 * * * *"
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: community-pages
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: https://lean-cn-law.com/
+    outputs:
+      deploy: ${{ steps.revision.outputs.deploy }}
     steps:
       - name: Read the published website source
         uses: actions/checkout@v4
         with:
           repository: lean-cn-law/lean-cn-law
           ref: main
-          sparse-checkout: site
           persist-credentials: false
 
       - name: Compare website revisions
         id: revision
         run: |
-          revision=$(git rev-parse HEAD:site)
-          published=$(curl -fsSL --max-time 15 https://lean-cn-law.com/site-revision.txt || true)
+          # The review queue also depends on reports and models outside site/.
+          revision=$(git rev-parse HEAD)
+          published=$(curl -fsSL --max-time 15 https://lean-cn-law.com/source-revision.txt || true)
           if [[ "$GITHUB_EVENT_NAME" == schedule && "$published" == "$revision" ]]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-            echo "$revision" > site/site-revision.txt
+            git rev-parse HEAD:site > site/site-revision.txt
+            echo "$revision" > site/source-revision.txt
+          fi
+
+      - name: Generate and check the bilingual review pages
+        if: steps.revision.outputs.deploy == 'true'
+        run: |
+          if [[ -f scripts/build_review.py ]]; then
+            python3 scripts/build_review.py
+            for page in review.html en/review.html pilot.html en/pilot.html; do
+              grep -q 'id="review-data"' "site/$page"
+            done
+            test -s site/review-version.json
+          elif git grep -q 'href="[^"]*review.html"' -- site/index.html site/en/index.html site/defects/index.html site/en/defects/index.html; then
+            echo "::error::Review links found without a review page generator"
+            exit 1
           fi
 
       - name: Upload website
@@ -50,6 +64,16 @@ jobs:
         with:
           path: site
 
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://lean-cn-law.com/
+    steps:
       - name: Deploy website
-        if: steps.revision.outputs.deploy == 'true'
         uses: actions/deploy-pages@v4
